@@ -18,7 +18,7 @@ use rustls::ServerConfig;
 
 
 pub struct Server {
-    port_mappings: HashMap<u16, Arc<dyn AsyncProtocol>>,
+    port_mappings: HashMap<u16, Arc<&'static dyn AsyncProtocol>>,
     reactor: Arc<Reactor>,
     nio_pool: ThreadPool,
     max_nio_threads: usize,
@@ -44,7 +44,7 @@ impl Server {
         }
     }
 
-    pub fn set_port(mut self, port: u16, protocol: impl AsyncProtocol) -> Self
+    pub fn set_port(mut self, port: u16, protocol: &'static impl AsyncProtocol) -> Self
     {
         self.port_mappings.insert(port, Arc::new(protocol));
         self
