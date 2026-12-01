@@ -14,8 +14,6 @@ use crate::runtime::{
     task::AsyncTask
 };
 use mio::{Interest, Registry, Token, net::TcpStream};
-use rustls::ServerConfig;
-
 
 pub struct Server {
     port_mappings: HashMap<u16, Arc<dyn AsyncProtocol>>,
@@ -24,7 +22,6 @@ pub struct Server {
     max_nio_threads: usize,
     max_fio_threads: usize,
     next_token: AtomicUsize,
-    config: Option<Arc<ServerConfig>>,
     read_timeout: Option<Duration>
 }
 
@@ -39,14 +36,13 @@ impl Server {
             max_nio_threads: 1,
             max_fio_threads: 1,
             next_token: AtomicUsize::new(0),
-            config: None,
             read_timeout: None,
         }
     }
 
-    pub fn set_port(mut self, port: u16, protocol: impl AsyncProtocol) -> Self
+    pub fn set_port(mut self, port: u16, protocol: Arc<dyn AsyncProtocol>) -> Self
     {
-        self.port_mappings.insert(port, Arc::new(protocol));
+        self.port_mappings.insert(port, protocol);
         self
     }
 
@@ -59,12 +55,6 @@ impl Server {
     pub fn set_max_fio_threads(mut self, max_fio_threads: usize) ->Self
     {
         self.max_fio_threads = max_fio_threads;
-        self
-    }
-
-    pub fn set_config(mut self, config: Arc<ServerConfig>) -> Self
-    {
-        self.config = Some(config);
         self
     }
 
