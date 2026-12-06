@@ -15,6 +15,7 @@ pub struct AsyncFile {
     pub len: usize,
     read_buf: Arc<Mutex<Vec<u8>>>,
     written: Arc<AtomicBool>,
+    io_error: Arc<Mutex<Option<io::Error>>>,
     waker: Arc<Mutex<Option<Waker>>>,
 }
 
@@ -30,6 +31,7 @@ impl AsyncFile {
             len,
             read_buf: Arc::new(Mutex::new(Vec::new())),
             written: Arc::new(AtomicBool::new(false)),
+            io_error: Arc::new(Mutex::new(None)),
             waker: Arc::new(Mutex::new(None)),
         }
     }
@@ -75,16 +77,23 @@ impl AsyncFile {
         self.read(buf).await
     }
 
-    fn poll_write(&mut self, cx: &mut Context) -> Poll<io::Result<bool>> {
+    fn poll_write(&mut self, cx: &mut Context) -> Poll<io::Result<bool>>
+    {
+        let mut waker = self.waker.lock().unwrap();
+        *waker = Some(cx.waker().clone());
+
         if self.written.load(Ordering::SeqCst) {
             Poll::Ready(Ok(true))
         } else {
-            let mut waker = self.waker.lock().unwrap();
-            *waker = Some(cx.waker().clone());
-            Poll::Pending
+            match self.io_error.lock().unwrap().take() {
+                Some(io_error) => Poll::Ready(Err(io_error)),
+                None => Poll::Pending
+            }
         }
     }
-    fn write(&mut self) -> impl Future<Output = io::Result<bool>> + '_ {
+
+    fn write(&mut self) -> impl Future<Output = io::Result<bool>> + '_
+    {
         std::future::poll_fn(|cx: &mut Context| self.poll_write(cx))
     }
 
@@ -96,18 +105,20 @@ impl AsyncFile {
 
         let written = Arc::clone(&self.written);
         let waker = Arc::clone(&self.waker);
+        let io_error = Arc::clone(&self.io_error);
 
         let task: AsyncTask = Box::pin(async move {
-            file.write_all(buf.as_slice())?;
-
-            written.store(true, Ordering::SeqCst);
+            match file.write_all(buf.as_slice()) {
+                Ok(_) => written.store(true, Ordering::SeqCst),
+                Err(e) => *io_error.lock().unwrap() = Some(e)
+            }
             if let Some(w) = waker.lock().unwrap().take() {
                 w.wake();
             }
             Ok(())
         });
-        FIO_POOL.get().unwrap().round_robin(task);
 
+        FIO_POOL.get().unwrap().round_robin(task);
         self.write().await
     }
 }
