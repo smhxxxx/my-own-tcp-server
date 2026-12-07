@@ -92,11 +92,15 @@ impl AsyncProtocol for Smtp {
                         stream.write_all(format!("500 Unknown command: {}\r\n", command).as_bytes()).await?;
                     }
                 },
-                "EHLO" | "HELO" => {
-                    if self.config.is_some() {
+                "HELO" => {
+                    stream.write_all(format!{"250 {}\r\n", self.domain}.as_bytes()).await?;
+                }
+                "EHLO" => {
+                    if !session.use_tls && self.config.is_some() {
+                        stream.write_all(format!("250-{}\r\n", self.domain).as_bytes()).await?;
                         stream.write_all(b"250 STARTTLS\r\n").await?;
-                    } else {
-                        stream.write_all(b"250 Hello\r\n").await?;
+                    }else {
+                        stream.write_all(format!("250 {}\r\n", self.domain).as_bytes()).await?;
                     }
                 }
                 "MAIL" => {
