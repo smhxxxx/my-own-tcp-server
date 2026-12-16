@@ -22,7 +22,6 @@ pub struct Server {
     max_nio_threads: usize,
     max_fio_threads: usize,
     next_token: AtomicUsize,
-    read_timeout: Option<Duration>
 }
 
 impl Server {
@@ -36,7 +35,6 @@ impl Server {
             max_nio_threads: 1,
             max_fio_threads: 1,
             next_token: AtomicUsize::new(0),
-            read_timeout: None,
         }
     }
 
@@ -58,9 +56,11 @@ impl Server {
         self
     }
 
-    pub fn set_read_timeout(mut self, read_timeout: Option<Duration>) -> Self
+    pub fn set_net_timeout(mut self, read_timeout: Option<Duration>) -> Self
     {
-        self.read_timeout = read_timeout;
+        Arc::get_mut(&mut self.reactor)
+            .unwrap()
+            .set_net_timeout(read_timeout);
         self
     }
 
