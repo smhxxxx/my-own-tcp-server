@@ -59,7 +59,6 @@ pub struct Reactor {
 
 struct IoStatus {
     wakers: HashMap<Token, Waker>,
-    //net_deadlines: BTreeSet<(time::Instant, Token)>
     net_deadlines: PriorityQueue<Token, Reverse<time::Instant>>
 }
 
@@ -113,7 +112,7 @@ impl Reactor {
                 }
 
                 // 만료된 작업 검사 및 다음 timeout(가장 가까운 만료시간 - 현재) 설정
-                if let Some(_set_timeout) = self.net_timeout {
+                if let Some(_timeout) = self.net_timeout {
                     let now = Instant::now();
                     next_timeout = None;
 
@@ -144,7 +143,6 @@ impl Reactor {
         let mut io_status = self.io_status.lock().unwrap();
         io_status.wakers.insert(token, waker);
 
-        // 네트워크 타임아웃 설정 존재시 만료시각 등록
         if let Some(timeout) = self.net_timeout {
             io_status.net_deadlines.push(
                 token, Reverse(Instant::now() + timeout)

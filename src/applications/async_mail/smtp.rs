@@ -20,7 +20,7 @@ pub struct SmtpSession {
 }
 
 impl SmtpSession {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Self {
             client_domain: String::new(),
             from: String::new(),
@@ -33,6 +33,16 @@ impl SmtpSession {
             use_tls: false,
             quit: false,
         }
+    }
+
+    fn reset(&mut self) {
+        self.from.clear();
+        self.to.clear();
+        self.cc.clear();
+        self.date.clear();
+        self.subject.clear();
+        self.content.clear();
+        self.is_data = false;
     }
 }
 
@@ -62,6 +72,8 @@ impl AsyncProtocol for Smtp {
                 match line_buf.trim_end_matches(&['\r','\n'][..]) {
                     "." => {
                         session.is_data = false;
+                        (self.post_handle)(&mut session).await?;
+                        session.reset();
                         stream.write_all(b"250 Ok\r\n").await?;
                     },
                     "" => {
@@ -94,7 +106,7 @@ impl AsyncProtocol for Smtp {
                 },
                 "HELO" => {
                     stream.write_all(format!{"250 {}\r\n", self.domain}.as_bytes()).await?;
-                }
+                },
                 "EHLO" => {
                     if !session.use_tls && self.config.is_some() {
                         stream.write_all(format!("250-{}\r\n", self.domain).as_bytes()).await?;
@@ -102,7 +114,14 @@ impl AsyncProtocol for Smtp {
                     }else {
                         stream.write_all(format!("250 {}\r\n", self.domain).as_bytes()).await?;
                     }
-                }
+                },
+                "RSET" => {
+                    session.reset();
+                    stream.write_all(b"250 Ok\r\n").await?;
+                },
+                "NOOP" => {
+                    stream.write_all(b"250 Ok\r\n").await?;
+                },
                 "MAIL" => {
                     match extract_addresses(&line_buf) {
                         Some(addr) => {
@@ -113,7 +132,7 @@ impl AsyncProtocol for Smtp {
                             stream.write_all(b"501 5.5.4 Syntax error in parameters\r\n").await?;
                         }
                     }
-                }
+                },
                 "RCPT" => {
                     match extract_addresses(&line_buf) {
                         Some(addr) => {
@@ -128,11 +147,11 @@ impl AsyncProtocol for Smtp {
                             stream.write_all(b"501 5.5.4 Syntax error in parameters\r\n").await?;
                         }
                     }
-                }
+                },
                 "DATA" => {
                     session.is_data = true;
                     stream.write_all(b"354 End data with <CR><LF>.<CR><LF>\r\n").await?;
-                }
+                },
                 "QUIT" => {
                     session.quit = true;
                     stream.write_all(b"221 Bye\r\n").await?;
@@ -140,11 +159,11 @@ impl AsyncProtocol for Smtp {
                 },
                 _ => {
                     stream.write_all(format!("500 Unknown command: {}\r\n", command).as_bytes()).await?;
-                }
+                },
             }
         }
 
-        (self.post_handle)(&mut session).await
+        Ok(0)
     })}
 }
 
