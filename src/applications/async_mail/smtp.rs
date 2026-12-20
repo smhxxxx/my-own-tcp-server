@@ -1,5 +1,6 @@
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 use rustls::ServerConfig;
 use crate::runtime::net::{AsyncConnectionFuture, AsyncTcpStream};
 use crate::runtime::AsyncProtocol;
@@ -49,7 +50,8 @@ impl SmtpSession {
 pub struct Smtp {
     domain: String,
     config: Option<Arc<ServerConfig>>,
-    post_handle: for<'a> fn(&'a mut SmtpSession) -> AsyncConnectionFuture<'a, io::Result<usize>>
+    post_handle: for<'a> fn(&'a mut SmtpSession) -> AsyncConnectionFuture<'a, io::Result<usize>>,
+    timeout: Option<Duration>,
 }
 
 impl AsyncProtocol for Smtp {
@@ -165,6 +167,10 @@ impl AsyncProtocol for Smtp {
 
         Ok(0)
     })}
+
+    fn get_timeout(&self) -> Option<Duration> {
+        self.timeout
+    }
 }
 
 impl Smtp
@@ -178,13 +184,20 @@ impl Smtp
         Self {
             domain: domain.to_string(),
             config: None,
-            post_handle: post_handle
+            post_handle: post_handle,
+            timeout: None
         }
     }
 
     pub fn set_config(mut self, config:Arc<ServerConfig>) -> Self
     {
         self.config = Some(config);
+        self
+    }
+
+    pub fn set_timeout(mut self, timeout: Option<Duration>) -> Self
+    {
+        self.timeout = timeout;
         self
     }
 

@@ -3,7 +3,7 @@ use std::{
     net::SocketAddr,
     pin::Pin,
     sync::Arc,
-    task::{Context, Poll}
+    task::{Context, Poll}, time::Duration
 };
 use mio::{Interest, Registry, Token, net::TcpStream};
 use rustls::{ServerConfig, ServerConnection};
@@ -18,6 +18,7 @@ pub struct AsyncTcpStream {
     reactor: Arc<Reactor>,
     registry: Registry,
     tls: Option<ServerConnection>,
+    timeout: Option<Duration>,
 }
 
 impl Drop for AsyncTcpStream {
@@ -33,6 +34,7 @@ impl AsyncTcpStream {
         token: Token,
         reactor: Arc<Reactor>,
         registry: Registry,
+        timeout: Option<Duration>
     ) -> Self {
         Self {
             stream,
@@ -41,6 +43,7 @@ impl AsyncTcpStream {
             reactor,
             registry,
             tls: None,
+            timeout,
         }
     }
 
@@ -73,7 +76,7 @@ impl AsyncTcpStream {
     }
 
     fn poll_load_buf(&mut self, cx: &mut Context) -> Poll<io::Result<usize>> {
-        self.reactor.delegate(self.token, cx.waker().clone());
+        self.reactor.delegate(self.token, cx.waker().clone(), self.timeout);
 
         let mut chunk = [0u8; 4096];
 
@@ -153,7 +156,7 @@ impl AsyncTcpStream {
         match write_result {
             Ok(n) => Poll::Ready(Ok(n)),
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                self.reactor.delegate(self.token, cx.waker().clone());
+                self.reactor.delegate(self.token, cx.waker().clone(), self.timeout);
                 self.registry.reregister(
                     &mut self.stream,
                     self.token,

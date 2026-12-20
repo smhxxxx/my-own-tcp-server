@@ -1,6 +1,5 @@
 use std::{
     collections::HashMap,
-    time::Duration,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::{
         Arc,
@@ -56,14 +55,6 @@ impl Server {
         self
     }
 
-    pub fn set_net_timeout(mut self, read_timeout: Option<Duration>) -> Self
-    {
-        Arc::get_mut(&mut self.reactor)
-            .unwrap()
-            .set_net_timeout(read_timeout);
-        self
-    }
-
     fn next_token(&self) -> Token {
         Token(self.next_token.fetch_add(1, Ordering::Relaxed))
     }
@@ -98,10 +89,10 @@ impl Server {
                 None => continue,
             };
 
-            let event_manager = Arc::clone(&self.reactor);
+            let reactor = Arc::clone(&self.reactor);
 
             let task: AsyncTask = Box::pin(async move {
-                let async_stream = AsyncTcpStream::new(stream, token, event_manager, registry);
+                let async_stream = AsyncTcpStream::new(stream, token, reactor, registry, protocol.get_timeout());
                 protocol.handle_async_connection(async_stream).await?;
                 Ok(())
             });

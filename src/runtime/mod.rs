@@ -22,6 +22,7 @@ pub(crate) static FIO_POOL: OnceLock<ThreadPool> = OnceLock::new();
 
 pub trait AsyncProtocol: Send + Sync + 'static {
     fn handle_async_connection(&self, stream: AsyncTcpStream) -> AsyncConnectionFuture<'_, io::Result<usize>>;
+    fn get_timeout(&self) -> Option<Duration>;
 }
 
 pub(crate) struct ThreadPool {
@@ -54,7 +55,6 @@ pub struct Reactor {
     poll: Mutex<mio::Poll>,
     poll_waker: mio::Waker,
     io_status: Mutex<IoStatus>,
-    net_timeout: Option<Duration>,
 }
 
 struct IoStatus {
@@ -73,13 +73,7 @@ impl Reactor {
             io_status: Mutex::new(IoStatus {
                 wakers: HashMap::new(), net_deadlines: PriorityQueue::new()
             }),
-            net_timeout: None,
         }
-    }
-
-    pub(crate) fn set_net_timeout(&mut self, read_timeout: Option<Duration>)
-    {
-        self.net_timeout = read_timeout
     }
 
     pub(crate) fn run(self: Arc<Self>) -> JoinHandle<()>
@@ -112,24 +106,22 @@ impl Reactor {
                 }
 
                 // 만료된 작업 검사 및 다음 timeout(가장 가까운 만료시간 - 현재) 설정
-                if let Some(_timeout) = self.net_timeout {
-                    let now = Instant::now();
-                    next_timeout = None;
+                let now = Instant::now();
+                next_timeout = None;
 
-                    while let Some((&token, &Reverse(deadline))) = io_status.net_deadlines.peek() {
-                        if deadline > now {
-                            next_timeout = Some(deadline - now);
-                            break;
-                        }
-                        io_status.net_deadlines.pop();
-                        if let Some(waker) = io_status.wakers.remove(&token) {
-                            // 제거하려는 waker가 task의 유일한 소유자일 경우 task drop이 바로 일어남
-                            // 테스크 내부의 AsyncTcpStream 이 함께 drop됨
-                            // AsyncTcpStream 은 Drop 트레잇을 구현해 undelegate를 자동 호출함
-                            // undelegate => io_status의 락을 중복 획득 시도
-                            // => 데드락이 발생할 수 있으므로, expired 벡터에 저장 후 io_status 락 해제 뒤 clear()
-                            expired.push(waker);
-                        }
+                while let Some((&token, &Reverse(deadline))) = io_status.net_deadlines.peek() {
+                    if deadline > now {
+                        next_timeout = Some(deadline - now);
+                        break;
+                    }
+                    io_status.net_deadlines.pop();
+                    if let Some(waker) = io_status.wakers.remove(&token) {
+                        // 제거하려는 waker가 task의 유일한 소유자일 경우 task drop이 바로 일어남
+                        // 테스크 내부의 AsyncTcpStream 이 함께 drop됨
+                        // AsyncTcpStream 은 Drop 트레잇을 구현해 undelegate를 자동 호출함
+                        // undelegate => io_status의 락을 중복 획득 시도
+                        // => 데드락이 발생할 수 있으므로, expired 벡터에 저장 후 io_status 락 해제 뒤 clear()
+                        expired.push(waker);
                     }
                 }
 
@@ -139,17 +131,19 @@ impl Reactor {
         })
     }
 
-    fn delegate(&self, token: Token, waker: Waker) {
+    fn delegate(&self, token: Token, waker: Waker, timeout: Option<Duration>) {
         let mut io_status = self.io_status.lock().unwrap();
         io_status.wakers.insert(token, waker);
 
-        if let Some(timeout) = self.net_timeout {
+        if let Some(net_timeout) = timeout {
             io_status.net_deadlines.push(
-                token, Reverse(Instant::now() + timeout)
+                token, Reverse(Instant::now() + net_timeout)
             );
 
-            if io_status.net_deadlines.len() == 1 {
-                let _ = self.poll_waker.wake();
+            if let Some((&peek_token, _)) =  io_status.net_deadlines.peek() {
+                if token == peek_token {
+                    let _ = self.poll_waker.wake();
+                }
             }
         }
     }

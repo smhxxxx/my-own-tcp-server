@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::io;
 use std::io::ErrorKind;
 use std::sync::Arc;
+use std::time::Duration;
 
 
 pub struct Handler {
@@ -56,6 +57,7 @@ pub struct Http {
     post_handlers: HashMap<String, Handler>,
     config: Option<Arc<ServerConfig>>,
     use_tls: bool,
+    timeout: Option<Duration>,
 }
 
 impl AsyncProtocol for Http {
@@ -156,6 +158,10 @@ impl AsyncProtocol for Http {
             result
         })
     }
+
+    fn get_timeout(&self) -> Option<Duration> {
+        self.timeout
+    }
 }
 
 impl Http {
@@ -167,6 +173,7 @@ impl Http {
             post_handlers: HashMap::new(),
             config: None,
             use_tls: false,
+            timeout: None
         }
     }
 
@@ -179,6 +186,12 @@ impl Http {
     pub fn with_tls(mut self, use_tls: bool) -> Self
     {
         self.use_tls = use_tls;
+        self
+    }
+
+    pub fn set_timeout(mut self, timeout: Option<Duration>) -> Self
+    {
+        self.timeout = timeout;
         self
     }
 
