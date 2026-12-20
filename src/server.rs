@@ -63,6 +63,14 @@ impl Server {
     {
         let socket = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0)), port);
         let listener = std::net::TcpListener::bind(socket).unwrap();
+        let protocol = match self.port_mappings.get(&port) {
+            Some(p) => Arc::clone(p),
+            None => {
+                eprintln!("[ERROR] no protocol mapped to port {}, listener not started", port);
+                return
+            },
+        };
+
         println!("listening on port {}", port);
 
         loop {
@@ -84,16 +92,12 @@ impl Server {
                 continue;
             }
 
-            let protocol = match self.port_mappings.get(&port) {
-                Some(p) => Arc::clone(p),
-                None => continue,
-            };
-
             let reactor = Arc::clone(&self.reactor);
+            let prot = Arc::clone(&protocol);
 
             let task: AsyncTask = Box::pin(async move {
-                let async_stream = AsyncTcpStream::new(stream, token, reactor, registry, protocol.get_timeout());
-                protocol.handle_async_connection(async_stream).await?;
+                let async_stream = AsyncTcpStream::new(stream, token, reactor, registry, prot.get_timeout());
+                prot.handle_async_connection(async_stream).await?;
                 Ok(())
             });
 
