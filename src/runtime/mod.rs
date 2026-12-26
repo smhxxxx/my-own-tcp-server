@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::task::Waker;
 use std::thread::JoinHandle;
 use std::time::{self, Duration, Instant};
-use std::{io, thread, usize};
+use std::{io, thread};
 use crate::runtime::net::{AsyncConnectionFuture, AsyncTcpStream};
 use crate::runtime::task::{AsyncTask, Worker};
 
@@ -31,23 +31,28 @@ pub(crate) struct ThreadPool {
 }
 
 impl ThreadPool {
-    pub(crate) fn new() -> Self {
+
+    pub(crate) fn new() -> Self
+    {
         Self {
             workers: Vec::new(),
             round: AtomicUsize::new(0),
         }
     }
 
-    pub(crate) fn spawn_workers(&mut self, size: usize) {
+    pub(crate) fn spawn_workers(&mut self, size: usize)
+    {
         for _i in 0..size {
             self.workers.push(Worker::spawn());
         }
     }
 
-    pub(crate) fn round_robin(&self, task: AsyncTask) {
+    pub(crate) fn round_robin(&self, task: AsyncTask)
+    {
         let round = self.round.fetch_add(1, Ordering::Relaxed) % self.workers.len();
         self.workers[round].task_queue.push(task);
     }
+
 }
 
 pub struct Reactor {
@@ -63,7 +68,9 @@ struct IoStatus {
 }
 
 impl Reactor {
-    pub(crate) fn new() -> Self {
+
+    pub(crate) fn new() -> Self
+    {
         let mio_poll = mio::Poll::new().unwrap();
         let mio_waker = mio::Waker::new(mio_poll.registry(), WAKE_TOKEN).unwrap();
         Self {
@@ -131,7 +138,8 @@ impl Reactor {
         })
     }
 
-    fn delegate(&self, token: Token, waker: Waker, timeout: Option<Duration>) {
+    fn delegate(&self, token: Token, waker: Waker, timeout: Option<Duration>)
+    {
         let mut io_status = self.io_status.lock().unwrap();
         io_status.wakers.insert(token, waker);
 
@@ -148,14 +156,17 @@ impl Reactor {
         }
     }
 
-    fn undelegate(&self, token: Token) {
+    fn undelegate(&self, token: Token)
+    {
         let mut io_status = self.io_status.lock().unwrap();
         io_status.wakers.remove(&token);
         io_status.net_deadlines.remove(&token);
     }
 
-    pub(crate) fn get_registry_clone(&self) -> Registry {
+    pub(crate) fn get_registry_clone(&self) -> Registry
+    {
         let poll = self.poll.lock().unwrap();
         poll.registry().try_clone().unwrap()
     }
+
 }

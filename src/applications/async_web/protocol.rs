@@ -236,17 +236,9 @@ impl Http {
                 break;
             }
 
-            let kv: Vec<String> = line_buf.trim().split(':').map(|s| s.to_string()).collect();
-
-            let key = kv
-                .get(0)
-                .unwrap_or(&String::new())
-                .to_lowercase()
-                .trim()
-                .to_string();
-            let value = kv.get(1).unwrap_or(&String::new()).trim().to_string();
-
-            header.insert(key, value);
+            if let Some((key, value)) = line_buf.split_once(':') {
+                header.insert(key.trim().to_lowercase(), value.trim().to_string());
+            }
         }
 
         header
